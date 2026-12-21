@@ -1,5 +1,5 @@
 import type { Candidate, QuestionEvent, QuestionTrigger, Source, UtteranceKind } from '@shared/types'
-import { classify, isExpandRequest, similarity, startsQuestion } from './detector'
+import { impliedPrompt, classify, isExpandRequest, similarity, startsQuestion } from './detector'
 
 export interface Utterance {
   source: Source
@@ -119,7 +119,7 @@ export class QuestionCoordinator {
   }
 
   /** `hold`: the user is reading an answer, so a new question waits as a candidate instead of replacing it. */
-  onUtterance(u: Utterance, hold = false, allow: Joins = 'any', topicMatch = false): Decision {
+  onUtterance(u: Utterance, hold = false, allow: Joins = 'any', topicMatch = false, mode: 'standard' | 'indirect' | 'broad' = 'standard'): Decision {
     const text = u.text.trim()
     if (!text) return { type: 'ignore', reason: 'empty' }
     this.recent = this.recent.filter((r) => u.endMs - r.endMs < 60_000)
@@ -138,7 +138,7 @@ export class QuestionCoordinator {
     const tracked: Tracked = { ...u, text, consumed: false }
     this.recent.push(tracked)
     const base = classify(text)
-    const promote = topicMatch && (base.kind === 'statement' || base.kind === 'unknown' ||
+    const promote = (topicMatch || impliedPrompt(text, mode)) && (base.kind === 'statement' || base.kind === 'unknown' ||
       (base.kind === 'question' && base.confidence === 'low'))
     const { kind, confidence } = promote ? { kind: 'question', confidence: 'high' } as const : base
     if (kind === 'small_talk') {

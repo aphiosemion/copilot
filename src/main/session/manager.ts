@@ -331,7 +331,7 @@ export class SessionManager {
     const epoch = this.topicEpoch
     const submit = (match: boolean) => {
       if (!this.coord || seg.sessionId !== this.snap.sessionId || !this.snap.listening || epoch !== this.topicEpoch) return
-      this.handle(this.coord.onUtterance({ source: seg.source, text: seg.text, startMs: seg.startMs, endMs: seg.endMs }, this.reading(), this.joins(), match), 'auto')
+      this.handle(this.coord.onUtterance({ source: seg.source, text: seg.text, startMs: seg.startMs, endMs: seg.endMs }, this.reading(), this.joins(), match, this.d.settings().promptMode ?? 'indirect'), 'auto')
     }
     if (this.topics && (seg.source === 'remote' || this.answerUserSource)) this.topics.check(seg.text, submit)
     else submit(false)

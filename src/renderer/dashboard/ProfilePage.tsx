@@ -125,6 +125,16 @@ export function ProfilePage({ ctx }: { ctx: Ctx }) {
               <option value="en">English</option>
             </select>
           </label>
+          <label className="field">
+            <span>{t('Распознавание реплик')}</span>
+            <select className="input" value={ctx.settings.promptMode ?? 'indirect'}
+              onChange={e => void ctx.patch({ promptMode: e.target.value as 'standard' | 'indirect' | 'broad' })}>
+              <option value="standard">{t('Стандартный детектор')}</option>
+              <option value="indirect">{t('Вопросы и неявные темы (украинский)')}</option>
+              <option value="broad">{t('Также реагировать на утверждения')}</option>
+            </select>
+            {ctx.settings.promptMode === 'broad' && <span className="small muted">{t('Обычные фразы тоже могут вызвать ответ и расходовать лимит API.')}</span>}
+          </label>
         </div>
         <label className="field">
           <span>{t('Заметки о себе и проектах (попадают в контекст как факты, которые вы подтверждаете)')}</span>

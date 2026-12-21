@@ -49,3 +49,18 @@ it('keeps the list out of personal facts and distinguishes protocol names', asyn
   expect(await check('Принцип роботи транспортного протоколу UDP',
     '@questions\nПринцип роботи транспортного протоколу TCP\n@end')).toBe(false)
 })
+it('handles previously unseen prompts without any notes', async () => {
+  const decision = async (text: string, mode: 'standard'|'indirect'|'broad') => {
+    const q = new QuestionCoordinator('s', DEFAULT_COORDINATOR, () => 'id')
+    return q.onUtterance({source:'remote',text,startMs:0,endMs:2000},false,'any',await check(text,''),mode).type
+  }
+  for (const text of ['Основні властивості інформації.', 'Принцип роботи TCP','Види автентифікації','Мене цікавить структура мережі','Так, далі в нас принципи інформаційної безпеки', 'Класифікація хмарних сервісів']) {
+    expect(await decision(text,'indirect')).toBe('new')
+  }
+  for (const text of ['Основні властивості інформації вже розглянули','Зараз я відкрию презентацію','Добре, зрозуміло','Структура мережі залежить від розміру компанії']) {
+    expect((await decision(text,'indirect')) === 'new').toBe(false)
+  }
+  expect(await decision('Конфіденційність, цілісність та доступність','broad')).toBe('new')
+  expect(await decision('Види автентифікації','broad')).toBe('new')
+  expect((await decision('Види автентифікації','standard')) === 'new').toBe(false)
+})

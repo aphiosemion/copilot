@@ -1,6 +1,11 @@
 // Russian source text → [English, Ukrainian, Simplified Chinese]. Grouped by the folder that uses a key first.
 // tests/i18n.test.ts fails if a key used in src/ is missing here or unused, or if a translation is empty or loses a placeholder.
 export const DICT: Record<string, [en: string, uk: string, zh: string]> = {
+  'Распознавание реплик': ['Utterance detection', 'Розпізнавання реплік', '语句识别'],
+  'Стандартный детектор': ['Standard detector', 'Стандартний детектор', '标准检测'],
+  'Вопросы и неявные темы (украинский)': ['Questions and implied topics (Ukrainian)', 'Запитання й неявні теми (українська)', '问题和隐含主题（乌克兰语）'],
+  'Также реагировать на утверждения': ['Also respond to statements', 'Також реагувати на твердження', '也回应陈述句'],
+  'Обычные фразы тоже могут вызвать ответ и расходовать лимит API.': ['Ordinary remarks may also trigger replies and use API quota.', 'Звичайні репліки теж можуть викликати відповідь і витрачати ліміт API.', '普通话语也可能触发回答并消耗 API 配额。'],
   // main/asr
   'Base — быстрая, для CPU': ['Base — fast, for CPU', 'Base — швидка, для CPU', 'Base — 快速，适合 CPU'],
   'Small — точнее, медленнее на CPU': ['Small — more accurate, slower on CPU', 'Small — точніша, повільніша на CPU', 'Small — 更准确，CPU 上较慢'],
