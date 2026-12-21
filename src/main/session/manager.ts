@@ -62,7 +62,7 @@ interface Inflight {
   release: () => void
 }
 
-// Long enough to read a short answer out loud; a new question heard sooner waits for the answer key.
+const QUICK_HOLD_MS = 1200
 const READ_HOLD_MS = 20_000
 // Faster than the 30 s of a provider timeout, yet longer than a working model takes; a local one may have to be loaded first.
 const STUCK_MS = 10_000
@@ -331,10 +331,17 @@ export class SessionManager {
     const epoch = this.topicEpoch
     const submit = (match: boolean) => {
       if (!this.coord || seg.sessionId !== this.snap.sessionId || !this.snap.listening || epoch !== this.topicEpoch) return
-      this.handle(this.coord.onUtterance({ source: seg.source, text: seg.text, startMs: seg.startMs, endMs: seg.endMs }, this.reading(), this.joins(), match, this.d.settings().promptMode ?? 'indirect'), 'auto')
+      this.handle(this.coord.onUtterance({ source: seg.source, text: seg.text, startMs: seg.startMs, endMs: seg.endMs }, this.reading(), this.joins(), match, this.d.settings().promptMode ?? 'indirect', this.quickQueue()), 'auto')
     }
-    if (this.topics && (seg.source === 'remote' || this.answerUserSource)) this.topics.check(seg.text, submit)
+    // Broad mode already accepts ordinary statements. Skip the optional semantic
+    // round trip for those, preserving FIFO order through Topics.check.
+    if (this.topics && (seg.source === 'remote' || this.answerUserSource)) this.topics.check(seg.text, submit, this.quickQueue() && this.d.settings().promptMode === 'broad')
     else submit(false)
+  }
+
+  private quickQueue(): boolean {
+    const s = this.d.settings()
+    return s.autoAnswer && (s.quickQueue ?? (s.promptMode === 'broad'))
   }
 
   /** Without auto-answer only the user switches questions; with it, a fresh answer gets time to be read first. */
@@ -343,6 +350,10 @@ export class SessionManager {
     if (!this.d.settings().autoAnswer) return !!shown && (!!shown.text || shown.status === 'streaming')
     // Those that wait already come first, so a new one does not drop them by opening at once.
     if (this.coord?.waiting) return true
+    if (this.quickQueue()) {
+      if (shown?.status === 'streaming') return true
+      return shown?.status === 'done' && this.d.now() - this.answeredAt < QUICK_HOLD_MS
+    }
     return !!shown?.text && shown.status === 'done' && this.d.now() - this.answeredAt < READ_HOLD_MS
   }
 
@@ -360,18 +371,29 @@ export class SessionManager {
     const waiting = this.coord?.waiting
     if (!waiting || !this.snap.listening || this.press || !this.d.settings().autoAnswer) return
     const shown = this.board.answers.say ?? this.board.answers.screen
-    if (shown?.status === 'streaming' || [...this.inflight.values()].some((f) => f.kind !== 'points')) return
+    const quick = this.quickQueue()
     const now = this.d.now()
-    let at = shown ? this.answeredAt + READ_HOLD_MS : now
+    if (shown?.status === 'streaming' || [...this.inflight.values()].some((f) => f.kind !== 'points')) {
+      // A silent provider should not hold a new question until the network timeout.
+      if (quick && shown?.status === 'streaming' && !shown.text) {
+        const stream = this.inflight.get(shown.answerId)
+        if (stream) this.heldTimer = setTimeout(() => {
+          if (!this.quickQueue() || !this.snap.listening || this.press || !this.coord?.waiting) return
+          if (this.inflight.get(shown.answerId) === stream && this.stuck(shown.kind)) this.answerWaiting()
+        }, Math.max(1, stream.stuckAt - now))
+      }
+      return
+    }
+    let at = shown ? this.answeredAt + (quick ? QUICK_HOLD_MS : READ_HOLD_MS) : now
     for (const [source, p] of Object.entries(this.phrases) as [Source, { startMs: number; text: string }][]) {
-      if (this.coord!.mayContinueWaiting(source, p.startMs, p.text)) at = Math.max(at, this.startedAt + p.startMs + PHRASE_LIMIT_MS)
+      if (!quick && this.coord!.mayContinueWaiting(source, p.startMs, p.text)) at = Math.max(at, this.startedAt + p.startMs + PHRASE_LIMIT_MS)
     }
     this.heldTimer = setTimeout(() => this.answerWaiting(), Math.max(0, at - now))
   }
 
   private answerWaiting(): void {
     const waiting = this.coord?.waiting
-    if (waiting && this.d.settings().autoAnswer) this.handle(this.coord!.confirmCandidate(waiting.questionId, 'auto'), 'auto')
+    if (waiting && this.snap.listening && !this.press && this.d.settings().autoAnswer) this.handle(this.coord!.confirmCandidate(waiting.questionId, 'auto'), 'auto')
   }
 
   answerNow(kind: AnswerKind = 'say', trigger: 'manual' | 'hotkey' = 'manual'): void {

@@ -6,6 +6,8 @@ export const DICT: Record<string, [en: string, uk: string, zh: string]> = {
   'Вопросы и неявные темы (украинский)': ['Questions and implied topics (Ukrainian)', 'Запитання й неявні теми (українська)', '问题和隐含主题（乌克兰语）'],
   'Также реагировать на утверждения': ['Also respond to statements', 'Також реагувати на твердження', '也回应陈述句'],
   'Обычные фразы тоже могут вызвать ответ и расходовать лимит API.': ['Ordinary remarks may also trigger replies and use API quota.', 'Звичайні репліки теж можуть викликати відповідь і витрачати ліміт API.', '普通话语也可能触发回答并消耗 API 配额。'],
+  'Быстрая очередь автоответов': ['Fast automatic queue', 'Швидка черга автовідповідей', '快速自动回答队列'],
+  'Пауза после ответа: 1,2 с вместо 20 с.': ['Keep the answer for 1.2 s instead of 20 s.', 'Пауза після відповіді 1,2 с замість 20 с.', '回答后暂停1.2秒而非20秒。'],
   // main/asr
   'Base — быстрая, для CPU': ['Base — fast, for CPU', 'Base — швидка, для CPU', 'Base — 快速，适合 CPU'],
   'Small — точнее, медленнее на CPU': ['Small — more accurate, slower on CPU', 'Small — точніша, повільніша на CPU', 'Small — 更准确，CPU 上较慢'],

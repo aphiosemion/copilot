@@ -219,6 +219,7 @@ export interface Settings {
   answerLang: 'auto' | Lang
   offline: boolean
   autoAnswer: boolean
+  quickQueue?: boolean
   promptMode?: 'standard' | 'indirect' | 'broad'
   asr: { backend: 'cpu' | 'cuda'; model: string; language: 'auto' | Lang; vocabulary: string[]; threads: number }
   audio: { micDeviceId: string | null; systemDeviceId: string | null; captureMic: boolean; captureSystem: boolean; endOfSpeech: EndOfSpeech }

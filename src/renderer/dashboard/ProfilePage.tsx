@@ -136,6 +136,12 @@ export function ProfilePage({ ctx }: { ctx: Ctx }) {
             {ctx.settings.promptMode === 'broad' && <span className="small muted">{t('Обычные фразы тоже могут вызвать ответ и расходовать лимит API.')}</span>}
           </label>
         </div>
+        <label className="row">
+          <input type="checkbox" checked={ctx.settings.quickQueue ?? (ctx.settings.promptMode === 'broad')}
+            onChange={e => void ctx.patch({ quickQueue: e.target.checked })} />
+          {t('Быстрая очередь автоответов')}
+          <span className="small muted">{t('Пауза после ответа: 1,2 с вместо 20 с.')}</span>
+        </label>
         <label className="field">
           <span>{t('Заметки о себе и проектах (попадают в контекст как факты, которые вы подтверждаете)')}</span>
           <textarea

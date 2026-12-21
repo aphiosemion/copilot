@@ -1,4 +1,4 @@
-import { topicTokens as tokens } from './detector'
+import { impliedPrompt, topicTokens as tokens } from './detector'
 function bounds(notes: string) {
   const lines = notes.split(/\r?\n/).map(s => s.trim())
   const start = lines.findIndex(s => /^@questions( semantic)?$/.test(s))
@@ -57,7 +57,7 @@ export class Topics {
   }
   stop() { this.controller.abort() }
 
-  check(text: string, done: (match: boolean) => void) {
+  check(text: string, done: (match: boolean) => void, broad = false) {
     if (!this.rows.length) return done(false)
     const words = tokens(text)
     const eligible = words.size >= 2 && words.size <= 22 &&
@@ -67,7 +67,8 @@ export class Topics {
     const spokenIds = ids(words)
     const direct = eligible && this.rows.some(row => score(words,row) >= 0.8 && ids(row) === spokenIds)
     const vectors = this.vectors
-    const askModel = eligible && !direct && vectors && this.pending < 3
+    const askModel = eligible && !direct && vectors && this.pending < 3 &&
+      !(broad && impliedPrompt(text, 'broad'))
     if (!this.pending && !askModel) return done(direct)
     const deadline = Date.now() + 1600
     this.pending++

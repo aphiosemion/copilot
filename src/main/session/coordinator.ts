@@ -67,6 +67,7 @@ interface Tracked extends Utterance {
 }
 
 export class QuestionCoordinator {
+  private pendingLimit = MAX_PENDING
   private activeQ: QuestionEvent | null = null
   private history: QuestionEvent[] = []
   private pending: (Candidate & { u: Utterance })[] = []
@@ -127,7 +128,8 @@ export class QuestionCoordinator {
   }
 
   /** `hold`: the user is reading an answer, so a new question waits as a candidate instead of replacing it. */
-  onUtterance(u: Utterance, hold = false, allow: Joins = 'any', topicMatch = false, mode: 'standard' | 'indirect' | 'broad' = 'standard'): Decision {
+  onUtterance(u: Utterance, hold = false, allow: Joins = 'any', topicMatch = false, mode: 'standard' | 'indirect' | 'broad' = 'standard', quick = false): Decision {
+    this.pendingLimit = quick ? 10 : MAX_PENDING
     let text = u.text.trim()
     if (!text) return { type: 'ignore', reason: 'empty' }
     this.recent = this.recent.filter((r) => u.endMs - r.endMs < 60_000)
@@ -175,20 +177,26 @@ export class QuestionCoordinator {
       return { type: 'ignore', reason: 'small_talk' }
     }
 
-    const dupOf = this.history.find((q) => u.endMs - q.endMs < this.opts.dupWindowMs && promptSimilarity(q.text, text) >= this.opts.dupThreshold)
+    const dupOf = this.history.findLast((q) => u.endMs - q.endMs < this.opts.dupWindowMs && promptSimilarity(q.text, text) >= this.opts.dupThreshold)
     const a = this.activeQ
     let rest: string | null = null
-    if (a && a.source === u.source) {
-      const sim = promptSimilarity(a.text, text)
-      if (sim >= this.opts.dupThreshold && u.endMs - a.endMs < this.opts.dupWindowMs) {
+    if (a && a.source === u.source && u.endMs - a.endMs < this.opts.dupWindowMs) {
+      if (dupOf?.questionId === a.questionId || promptSimilarity(a.text, text) >= this.opts.dupThreshold) {
         tracked.consumed = true
         return { type: 'duplicate', of: a.questionId }
       }
     }
     // Do not append a second complete request to an unrelated pending one.
-    const fresh = hold && mode !== 'standard' && kind === 'question' && confidence === 'high' &&
+    const separate = quick && hold && confidence === 'high' &&
+      (kind === 'question' || kind === 'coding_task' || kind === 'screen_reference')
+    const fresh = separate || hold && mode !== 'standard' && kind === 'question' && confidence === 'high' &&
       (startsQuestion(text) || impliedPrompt(text,'indirect'))
     const waiting = this.pending.findLast((p) => p.held && p.u.source === u.source)
+    if (quick && this.pending.some(p => p.held && p.u.source === u.source &&
+        u.endMs - p.u.endMs < this.opts.dupWindowMs && promptSimilarity(p.text,text) >= this.opts.dupThreshold)) {
+      tracked.consumed = true
+      return {type:'ignore', reason:'already_queued'}
+    }
     if (waiting) {
       const gap = u.startMs - waiting.u.endMs
       if (promptSimilarity(waiting.text, text) >= this.opts.dupThreshold && u.endMs - waiting.u.endMs < this.opts.dupWindowMs) {
@@ -202,6 +210,13 @@ export class QuestionCoordinator {
         tracked.consumed = true
         return this.propose(full, { ...u, text: full, startMs: waiting.u.startMs }, mergeKind(waiting.kind, more ? kind : waiting.kind), true, waiting)
       }
+    }
+    if (separate) {
+      if (dupOf) {
+        tracked.consumed = true
+        return { type: 'duplicate', of: dupOf.questionId }
+      }
+      return this.ask(text, u, kind, tracked, true)
     }
     if (a && a.source === u.source) {
       const gap = u.startMs - a.endMs
@@ -260,7 +275,7 @@ export class QuestionCoordinator {
     const candidate: Candidate = { questionId: prev?.questionId ?? this.newId(), text, kind, reason, ...(held && { held }) }
     const others = this.pending.filter((p) => p !== prev)
     // With no room left a mere possible question goes first, then the oldest: the talk has moved on furthest from it.
-    while (others.length >= MAX_PENDING)
+    while (others.length >= this.pendingLimit)
       others.splice(
         Math.max(
           0,

@@ -154,7 +154,7 @@ function profile(): Profile {
   return { ...p, name: profileName(p) }
 }
 
-// I coalesce the snapshot broadcast: streaming emits per token, the UI needs ≤ 30 fps.
+// I coalesce the snapshot broadcast: streaming emits per token, cap full-snapshot IPC at about 15 fps.
 let emitTimer: NodeJS.Timeout | null = null
 function emit(): void {
   if (emitTimer) return
@@ -162,7 +162,7 @@ function emit(): void {
     emitTimer = null
     const snap: AppSnapshot = sessionMgr.snap
     for (const w of [dashboard, overlay]) if (w && !w.isDestroyed()) w.webContents.send('km:snapshot', snap)
-  }, 33)
+  }, 66)
 }
 
 function broadcast(channel: string, payload: unknown): void {

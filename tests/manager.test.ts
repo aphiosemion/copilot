@@ -1527,3 +1527,58 @@ describe('status texts after a language switch', () => {
     expect(mgr.snap.status.overlay.label).not.toBe('compact')
   })
 })
+
+describe('fast automatic queue', () => {
+  beforeEach(() => void vi.useFakeTimers())
+  afterEach(() => void vi.useRealTimers())
+  const tick = (ms: number) => vi.advanceTimersByTimeAsync(ms)
+  function live(opts: SetupOpts = {}) {
+    const s = setup({delayMs: 2, ...opts})
+    s.settings.promptMode = 'broad'
+    s.mgr.settingsChanged()
+    s.mgr.start({mode:'live'})
+    return s
+  }
+
+  it('answers successive questions even during streaming, without a key or a partial blocking the queue', async () => {
+    const {mgr, adapter} = live()
+    heard(mgr,'Що таке DNS',0,900)
+    await tick(3)
+    heard(mgr,'Я відповідаю на перше питання',930,1400,'user')
+    heard(mgr,'Мережева безпека',1500,2100)
+    heard(mgr,'Контроль цілісності файлів',2200,2800)
+    expect(mgr.snap.waiting.length).toBe(2)
+    mgr.onSegment({ sessionId:mgr.snap.sessionId!, segmentId:'partial', source:'remote', startMs:3000, endMs:3300, text:'ще', isFinal:false, lang:null })
+    await tick(1400)
+    expect(mgr.snap.activeQuestion?.text).toBe('Мережева безпека')
+    await tick(1400)
+    expect(mgr.snap.activeQuestion?.text).toBe('Контроль цілісності файлів')
+    expect(mgr.snap.waiting).toHaveLength(0)
+    expect(adapter.calls).toHaveLength(6)
+    mgr.stop()
+  })
+
+  it('moves on after a silent local model, but never on pause', async () => {
+    const {mgr,adapter} = live({delayMs:25000,timeoutMs:60000})
+    heard(mgr,'Що таке DNS',0,900)
+    await tick(10)
+    heard(mgr,'Мережева безпека',1600,2500)
+    mgr.pause()
+    await tick(21000)
+    expect(adapter.calls).toHaveLength(1)
+    mgr.resume()
+    await tick(30)
+    expect(mgr.snap.activeQuestion?.text).toBe('Мережева безпека')
+    expect(adapter.calls).toHaveLength(2)
+    mgr.stop()
+  })
+
+  it('does not enable generation when automatic answers are disabled',async()=>{
+    const {mgr,adapter} = live({autoAnswer:false})
+    heard(mgr,'Назвіть основні види мереж',0,1500)
+    heard(mgr,'Принцип роботи DNS',6000,8000)
+    await tick(25000)
+    expect(adapter.calls).toHaveLength(0)
+    mgr.stop()
+  })
+})
