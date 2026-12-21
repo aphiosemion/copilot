@@ -1,5 +1,13 @@
 import type { Candidate, QuestionEvent, QuestionTrigger, Source, UtteranceKind } from '@shared/types'
-import { impliedPrompt, classify, isExpandRequest, similarity, startsQuestion } from './detector'
+import { aside, unfinished, impliedPrompt, classify, isExpandRequest, similarity, startsQuestion } from './detector'
+
+// Similar long prompts may differ only by a protocol name or a version.
+function promptSimilarity(a: string, b: string) {
+  const score = similarity(a,b)
+  const ids = (s: string) => s.toLowerCase().match(/[a-z]+[0-9]*|\d+/g)?.join(' ')
+  const x = ids(a), y = ids(b)
+  return x && y && x !== y ? 0 : score
+}
 
 export interface Utterance {
   source: Source
@@ -120,7 +128,7 @@ export class QuestionCoordinator {
 
   /** `hold`: the user is reading an answer, so a new question waits as a candidate instead of replacing it. */
   onUtterance(u: Utterance, hold = false, allow: Joins = 'any', topicMatch = false, mode: 'standard' | 'indirect' | 'broad' = 'standard'): Decision {
-    const text = u.text.trim()
+    let text = u.text.trim()
     if (!text) return { type: 'ignore', reason: 'empty' }
     this.recent = this.recent.filter((r) => u.endMs - r.endMs < 60_000)
 
@@ -135,36 +143,60 @@ export class QuestionCoordinator {
       }
     }
 
+    if (mode !== 'standard') {
+      if (aside(text)) {
+        this.recent.push({ ...u, text, consumed: true })
+        return { type: 'ignore', reason: 'aside' }
+      }
+      const prev = this.recent.at(-1)
+      if (prev && !prev.consumed && prev.source === u.source && unfinished(prev.text)
+          && this.follows(u.startMs - prev.endMs) && !startsQuestion(text)
+          && !unfinished(text) && classify(text).kind !== 'small_talk') {
+        const full = prev.text.replace(/[.,…:;]+$/u, '') + ' ' + text
+        if (this.fits(full,prev.startMs,u.endMs)) {
+          prev.consumed = true
+          text = full
+          u = {...u, text, startMs: prev.startMs}
+        }
+      }
+      if (unfinished(text)) {
+        this.recent.push({...u, text, consumed:false})
+        return {type:'ignore', reason:'unfinished'}
+      }
+    }
     const tracked: Tracked = { ...u, text, consumed: false }
     this.recent.push(tracked)
     const base = classify(text)
     const promote = (topicMatch || impliedPrompt(text, mode)) && (base.kind === 'statement' || base.kind === 'unknown' ||
-      (base.kind === 'question' && base.confidence === 'low'))
+      ((base.kind === 'question' || base.kind === 'follow_up') && base.confidence === 'low'))
     const { kind, confidence } = promote ? { kind: 'question', confidence: 'high' } as const : base
     if (kind === 'small_talk') {
       tracked.consumed = true
       return { type: 'ignore', reason: 'small_talk' }
     }
 
-    const dupOf = this.history.find((q) => u.endMs - q.endMs < this.opts.dupWindowMs && similarity(q.text, text) >= this.opts.dupThreshold)
+    const dupOf = this.history.find((q) => u.endMs - q.endMs < this.opts.dupWindowMs && promptSimilarity(q.text, text) >= this.opts.dupThreshold)
     const a = this.activeQ
     let rest: string | null = null
     if (a && a.source === u.source) {
-      const sim = similarity(a.text, text)
+      const sim = promptSimilarity(a.text, text)
       if (sim >= this.opts.dupThreshold && u.endMs - a.endMs < this.opts.dupWindowMs) {
         tracked.consumed = true
         return { type: 'duplicate', of: a.questionId }
       }
     }
+    // Do not append a second complete request to an unrelated pending one.
+    const fresh = mode !== 'standard' && kind === 'question' && confidence === 'high' &&
+      (startsQuestion(text) || impliedPrompt(text,'indirect'))
     const waiting = this.pending.findLast((p) => p.held && p.u.source === u.source)
     if (waiting) {
       const gap = u.startMs - waiting.u.endMs
-      if (similarity(waiting.text, text) >= this.opts.dupThreshold && u.endMs - waiting.u.endMs < this.opts.dupWindowMs) {
+      if (promptSimilarity(waiting.text, text) >= this.opts.dupThreshold && u.endMs - waiting.u.endMs < this.opts.dupWindowMs) {
         tracked.consumed = true
         return { type: 'duplicate', of: waiting.questionId }
       }
       // The rest of a question that waits belongs to it, not to the one being read.
-      const more = this.follows(gap) && kind !== 'unknown'
+      const more = !fresh && this.follows(gap) && kind !== 'unknown'
       const full = `${waiting.text} ${more ? '' : '→ '}${text}`
       if ((more || (kind === 'follow_up' && confidence === 'high' && gap <= this.opts.followUpWindowMs)) && this.fits(full, waiting.u.startMs, u.endMs)) {
         tracked.consumed = true
@@ -185,7 +217,7 @@ export class QuestionCoordinator {
         if (open && allow !== 'none') return { ...this.revise(a, full, u.endMs, mergeKind(a.kind, kind)), tail: true }
         return this.propose(full, { ...u, text: full, startMs: a.startMs }, mergeKind(a.kind, kind), true)
       }
-      const joins = this.follows(gap) && kind !== 'unknown' && this.fits(full, a.startMs, u.endMs)
+      const joins = !fresh && this.follows(gap) && kind !== 'unknown' && this.fits(full, a.startMs, u.endMs)
       const revisable = open && allow === 'any'
       if (revisable && joins) {
         tracked.consumed = true
@@ -303,6 +335,7 @@ export class QuestionCoordinator {
   clear(): void {
     if (this.activeQ) this.activeQ = { ...this.activeQ, status: 'dismissed' }
     this.activeQ = null
+    this.recent = []
     this.pending = []
   }
 
@@ -330,7 +363,7 @@ export class QuestionCoordinator {
     if (this.history.length > 200) this.history.shift()
     this.activeQ = q
     // Candidates heard before this question are behind it now.
-    this.pending = this.pending.filter((p) => p.u.endMs > u.endMs && similarity(p.text, text) < this.opts.dupThreshold)
+    this.pending = this.pending.filter((p) => p.u.endMs > u.endMs && promptSimilarity(p.text, text) < this.opts.dupThreshold)
     return { type: 'new', question: q, superseded: prev }
   }
 
