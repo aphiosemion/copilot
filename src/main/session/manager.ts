@@ -249,6 +249,11 @@ export class SessionManager {
     // What was held until the key was pressed gets its reading time from here, not from an answer given long ago.
     if (autoAnswer && !this.auto) this.answeredAt = this.d.now()
     this.auto = autoAnswer
+    if (this.instantSwitch() && this.coord?.waiting) {
+      this.coord.discardHeld()
+      this.syncQuestions()
+      this.d.emit()
+    }
     this.syncHeld()
   }
 
@@ -331,12 +336,21 @@ export class SessionManager {
     const epoch = this.topicEpoch
     const submit = (match: boolean) => {
       if (!this.coord || seg.sessionId !== this.snap.sessionId || !this.snap.listening || epoch !== this.topicEpoch) return
-      this.handle(this.coord.onUtterance({ source: seg.source, text: seg.text, startMs: seg.startMs, endMs: seg.endMs }, this.reading(), this.joins(), match, this.d.settings().promptMode ?? 'indirect', this.quickQueue()), 'auto')
+      const instant = this.instantSwitch()
+      if (instant && this.coord.active && seg.endMs < this.coord.active.endMs) return
+      const u = { source: seg.source, text: seg.text, startMs: seg.startMs, endMs: seg.endMs }
+      this.handle(this.coord.onUtterance(u, !instant && this.reading(), this.joins(), match,
+        this.d.settings().promptMode ?? 'indirect', !instant && this.quickQueue(), instant), 'auto')
     }
     // Broad mode already accepts ordinary statements. Skip the optional semantic
     // round trip for those, preserving FIFO order through Topics.check.
     if (this.topics && (seg.source === 'remote' || this.answerUserSource)) this.topics.check(seg.text, submit, this.quickQueue() && this.d.settings().promptMode === 'broad')
     else submit(false)
+  }
+
+  private instantSwitch(): boolean {
+    const s = this.d.settings()
+    return s.autoAnswer && (s.instantSwitch ?? (s.promptMode === 'broad'))
   }
 
   private quickQueue(): boolean {
@@ -368,6 +382,7 @@ export class SessionManager {
   /** I set the timer anew after anything that may change whether, when and which waiting question gets answered by itself. */
   private syncHeld(): void {
     clearTimeout(this.heldTimer)
+    if (this.instantSwitch()) return
     const waiting = this.coord?.waiting
     if (!waiting || !this.snap.listening || this.press || !this.d.settings().autoAnswer) return
     const shown = this.board.answers.say ?? this.board.answers.screen
@@ -604,6 +619,7 @@ export class SessionManager {
     this.drop((f) => kinds.includes(f.kind))
     this.snap.state = 'generating'
     void this.request(q, first, screen, () => {
+      if (!this.board.isActive(q.questionId,q.revision)) return
       for (const k of rest) void this.request(q, k)
     })
   }

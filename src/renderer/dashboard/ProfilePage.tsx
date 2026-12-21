@@ -43,6 +43,7 @@ export function ProfilePage({ ctx }: { ctx: Ctx }) {
 
   if (!profiles || !draft) return null
 
+  const instant = ctx.settings.instantSwitch ?? (ctx.settings.promptMode === 'broad')
   const save = async () => {
     await api.profiles.upsert(draft)
     setSaved(true)
@@ -137,11 +138,17 @@ export function ProfilePage({ ctx }: { ctx: Ctx }) {
           </label>
         </div>
         <label className="row">
+          <input type="checkbox" checked={instant}
+            onChange={e => void ctx.patch({ instantSwitch: e.target.checked })} />
+          {t('Сразу переходить к новому вопросу')}
+          <span className="small muted">{t('Ответ остаётся до следующего вопроса. Незавершённая генерация прерывается.')}</span>
+        </label>
+        {!instant && <label className="row">
           <input type="checkbox" checked={ctx.settings.quickQueue ?? (ctx.settings.promptMode === 'broad')}
             onChange={e => void ctx.patch({ quickQueue: e.target.checked })} />
           {t('Быстрая очередь автоответов')}
           <span className="small muted">{t('Пауза после ответа: 1,2 с вместо 20 с.')}</span>
-        </label>
+        </label>}
         <label className="field">
           <span>{t('Заметки о себе и проектах (попадают в контекст как факты, которые вы подтверждаете)')}</span>
           <textarea

@@ -1535,6 +1535,7 @@ describe('fast automatic queue', () => {
   function live(opts: SetupOpts = {}) {
     const s = setup({delayMs: 2, ...opts})
     s.settings.promptMode = 'broad'
+    s.settings.instantSwitch = false
     s.mgr.settingsChanged()
     s.mgr.start({mode:'live'})
     return s
@@ -1579,6 +1580,64 @@ describe('fast automatic queue', () => {
     heard(mgr,'Принцип роботи DNS',6000,8000)
     await tick(25000)
     expect(adapter.calls).toHaveLength(0)
+    mgr.stop()
+  })
+})
+
+describe('instant question switching', () => {
+  beforeEach(() => void vi.useFakeTimers())
+  afterEach(() => void vi.useRealTimers())
+  const tick = (ms: number) => vi.advanceTimersByTimeAsync(ms)
+  function call(opts: SetupOpts = {}) {
+    const s = setup(opts)
+    s.settings.promptMode = 'broad'
+    s.mgr.settingsChanged()
+    const sessionId = s.mgr.start({mode:'live'})
+    heard(s.mgr,'Що таке DNS',0,1000)
+    return {...s,sessionId}
+  }
+
+  it('interrupts a stream and immediately makes each new topic active',async()=>{
+    const {mgr,adapter} = call({delayMs:50})
+    await tick(55)
+    expect(mgr.snap.answers.say?.status).toBe('streaming')
+    heard(mgr,'Мережева безпека',1050,2000)
+    expect(mgr.snap.activeQuestion?.text).toBe('Мережева безпека')
+    expect(mgr.snap.waiting).toHaveLength(0)
+    expect(adapter.calls.length).toBeGreaterThanOrEqual(3)
+    heard(mgr,'Порівняйте TCP і UDP',2100,3100)
+    expect(mgr.snap.activeQuestion?.text).toBe('Порівняйте TCP і UDP')
+    await tick(2000)
+    expect(mgr.snap.answers.say?.text).toBe('answer for Порівняйте TCP і UDP')
+    mgr.stop()
+  })
+
+  it('keeps the previous answer across silence, mic, partials, duplicate and courtesy',async()=>{
+    const {mgr,sessionId,adapter} = call()
+    await tick(100)
+    const answer = mgr.snap.answers.say?.text
+    expect(answer).toBe('answer for Що таке DNS')
+    heard(mgr,'Що таке DNS?',1300,2100)
+    heard(mgr,'Моя відповідь',2200,3200,'user')
+    heard(mgr,'Дякую',3300,3600)
+    mgr.onSegment({sessionId,segmentId:'next',source:'remote',startMs:3700,endMs:4000,text:'Як',isFinal:false,lang:null})
+    await tick(65000)
+    expect(mgr.snap.answers.say?.text).toBe(answer)
+    expect(adapter.calls).toHaveLength(2)
+    heard(mgr,'Як працює кеш',66000,67000)
+    expect(mgr.snap.activeQuestion?.text).toBe('Як працює кеш')
+    expect(mgr.snap.waiting).toHaveLength(0)
+    mgr.stop()
+  })
+
+  it('switches after completion without a reading timer even for similar names',async()=>{
+    const {mgr} = call()
+    await tick(100)
+    heard(mgr,'Основні властивості мережевого протоколу TCP',1200,2400)
+    await tick(100)
+    heard(mgr,'Основні властивості мережевого протоколу UDP',2500,3700)
+    expect(mgr.snap.activeQuestion?.text).toBe('Основні властивості мережевого протоколу UDP')
+    expect(mgr.snap.waiting).toHaveLength(0)
     mgr.stop()
   })
 })

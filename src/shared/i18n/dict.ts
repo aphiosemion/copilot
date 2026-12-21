@@ -8,6 +8,8 @@ export const DICT: Record<string, [en: string, uk: string, zh: string]> = {
   'Обычные фразы тоже могут вызвать ответ и расходовать лимит API.': ['Ordinary remarks may also trigger replies and use API quota.', 'Звичайні репліки теж можуть викликати відповідь і витрачати ліміт API.', '普通话语也可能触发回答并消耗 API 配额。'],
   'Быстрая очередь автоответов': ['Fast automatic queue', 'Швидка черга автовідповідей', '快速自动回答队列'],
   'Пауза после ответа: 1,2 с вместо 20 с.': ['Keep the answer for 1.2 s instead of 20 s.', 'Пауза після відповіді 1,2 с замість 20 с.', '回答后暂停1.2秒而非20秒。'],
+  'Сразу переходить к новому вопросу': ['Switch to new questions immediately', 'Одразу переходити до нового запитання', '立即切换到新问题'],
+  'Ответ остаётся до следующего вопроса. Незавершённая генерация прерывается.': ['Keep the answer until the next question. Stop unfinished generation.', 'Відповідь залишається до наступного запитання. Незавершена генерація переривається.', '保留回答直到下一个问题，并停止未完成的生成。'],
   // main/asr
   'Base — быстрая, для CPU': ['Base — fast, for CPU', 'Base — швидка, для CPU', 'Base — 快速，适合 CPU'],
   'Small — точнее, медленнее на CPU': ['Small — more accurate, slower on CPU', 'Small — точніша, повільніша на CPU', 'Small — 更准确，CPU 上较慢'],

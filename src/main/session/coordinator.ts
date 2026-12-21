@@ -128,7 +128,7 @@ export class QuestionCoordinator {
   }
 
   /** `hold`: the user is reading an answer, so a new question waits as a candidate instead of replacing it. */
-  onUtterance(u: Utterance, hold = false, allow: Joins = 'any', topicMatch = false, mode: 'standard' | 'indirect' | 'broad' = 'standard', quick = false): Decision {
+  onUtterance(u: Utterance, hold = false, allow: Joins = 'any', topicMatch = false, mode: 'standard' | 'indirect' | 'broad' = 'standard', quick = false, instant = false): Decision {
     this.pendingLimit = quick ? 10 : MAX_PENDING
     let text = u.text.trim()
     if (!text) return { type: 'ignore', reason: 'empty' }
@@ -175,6 +175,25 @@ export class QuestionCoordinator {
     if (kind === 'small_talk') {
       tracked.consumed = true
       return { type: 'ignore', reason: 'small_talk' }
+    }
+
+    // In immediate mode only a confirmed new intent can displace the visible answer.
+    // No join window, queued promotion or similarity threshold for distinct questions.
+    if (instant) {
+      if (confidence !== 'high') {
+        if (kind === 'question' || kind === 'follow_up') return this.propose(text,u,kind,false)
+        return { type: 'ignore', reason: kind }
+      }
+      if (kind === 'statement' || kind === 'unknown') return { type: 'ignore', reason: kind }
+      const current = this.activeQ
+      const key = (s: string) => s.toLowerCase().replace(/[\s?!.,…]+/gu,' ').trim()
+      if (current && current.source === u.source && u.endMs - current.endMs < this.opts.dupWindowMs &&
+          key(current.text) === key(text)) {
+        tracked.consumed = true
+        return { type: 'duplicate', of: current.questionId }
+      }
+      this.cutEndMs = null
+      return this.ask(text,u,kind,tracked,false)
     }
 
     const dupOf = this.history.findLast((q) => u.endMs - q.endMs < this.opts.dupWindowMs && promptSimilarity(q.text, text) >= this.opts.dupThreshold)
@@ -326,6 +345,11 @@ export class QuestionCoordinator {
     this.pending = this.pending.filter((p) => p !== c)
     this.consume(c.u)
     return this.open(c.text, c.u, c.kind, trigger, c.questionId)
+  }
+
+  discardHeld(): void {
+    for (const p of this.pending) if (p.held) this.consume(p.u)
+    this.pending = this.pending.filter(p => !p.held)
   }
 
   dismissCandidate(id: string): void {
