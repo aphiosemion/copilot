@@ -135,3 +135,8 @@ it('keeps distinct protocol questions in the reading queue',()=>{
   q.confirmCandidate(q.waitingIds[0])
   expect(q.waiting?.text).toBe(second)
 })
+it('keeps an immediate continuation together outside the reading queue',()=>{
+  const {say} = conversation()
+  expect(say('Розкажіть про роботу планувальника').type).toBe('new')
+  expect(say('Які бувають потоки?',1200).type).toBe('revise')
+})

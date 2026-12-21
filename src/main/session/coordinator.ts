@@ -186,7 +186,7 @@ export class QuestionCoordinator {
       }
     }
     // Do not append a second complete request to an unrelated pending one.
-    const fresh = mode !== 'standard' && kind === 'question' && confidence === 'high' &&
+    const fresh = hold && mode !== 'standard' && kind === 'question' && confidence === 'high' &&
       (startsQuestion(text) || impliedPrompt(text,'indirect'))
     const waiting = this.pending.findLast((p) => p.held && p.u.source === u.source)
     if (waiting) {
