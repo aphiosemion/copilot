@@ -119,7 +119,7 @@ export class QuestionCoordinator {
   }
 
   /** `hold`: the user is reading an answer, so a new question waits as a candidate instead of replacing it. */
-  onUtterance(u: Utterance, hold = false, allow: Joins = 'any'): Decision {
+  onUtterance(u: Utterance, hold = false, allow: Joins = 'any', topicMatch = false): Decision {
     const text = u.text.trim()
     if (!text) return { type: 'ignore', reason: 'empty' }
     this.recent = this.recent.filter((r) => u.endMs - r.endMs < 60_000)
@@ -137,7 +137,10 @@ export class QuestionCoordinator {
 
     const tracked: Tracked = { ...u, text, consumed: false }
     this.recent.push(tracked)
-    const { kind, confidence } = classify(text)
+    const base = classify(text)
+    const promote = topicMatch && (base.kind === 'statement' || base.kind === 'unknown' ||
+      (base.kind === 'question' && base.confidence === 'low'))
+    const { kind, confidence } = promote ? { kind: 'question', confidence: 'high' } as const : base
     if (kind === 'small_talk') {
       tracked.consumed = true
       return { type: 'ignore', reason: 'small_talk' }
@@ -177,7 +180,7 @@ export class QuestionCoordinator {
       if (behindCut) {
         this.cutEndMs = null
         // The answer the user asked for goes on, and a new question waits beside it.
-        if (startsQuestion(text)) return this.ask(text, u, kind, tracked, true)
+        if (promote || startsQuestion(text)) return this.ask(text, u, kind, tracked, true)
         tracked.consumed = true
         if (open && allow !== 'none') return { ...this.revise(a, full, u.endMs, mergeKind(a.kind, kind)), tail: true }
         return this.propose(full, { ...u, text: full, startMs: a.startMs }, mergeKind(a.kind, kind), true)

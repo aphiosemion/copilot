@@ -1,3 +1,4 @@
+import { Topics } from './topics'
 import { locale, t, tk, tMsg } from '@shared/i18n'
 import type {
   AnswerEvent,
@@ -108,6 +109,8 @@ export function emptySnapshot(): AppSnapshot {
 }
 
 export class SessionManager {
+  private topics?: Topics
+  private topicEpoch = 0
   readonly snap: AppSnapshot = emptySnapshot()
   private coord: QuestionCoordinator | null = null
   private board = new AnswerBoard()
@@ -155,6 +158,7 @@ export class SessionManager {
     this.startedAt = this.d.now()
     this.answerUserSource = opts.mode === 'practice'
     this.phrases = {}
+    this.topics = new Topics(this.d.profile().notes ?? '', () => this.d.log('topic_match_unavailable', {}))
     this.coord = new QuestionCoordinator(id, { ...DEFAULT_COORDINATOR, answerUserSource: this.answerUserSource }, this.d.newId)
     this.board.setActive(null)
     this.finals = []
@@ -208,6 +212,8 @@ export class SessionManager {
     this.snap.status.mic = off()
     this.snap.status.system = off()
     this.snap.levels = { user: 0, remote: 0 }
+    this.topics?.stop()
+    this.topics = undefined
     this.coord = null
     this.startedAt = 0
     this.syncHeld()
@@ -219,6 +225,7 @@ export class SessionManager {
     if (!this.active) return
     this.cancelPress()
     if (this.snap.listening) this.pausedAt = this.d.now()
+    this.topicEpoch++
     this.snap.listening = false
     this.snap.state = 'paused'
     this.snap.partial = {}
@@ -321,7 +328,13 @@ export class SessionManager {
     while (this.finals.length && this.finals[0].endMs < cutoff) this.finals.shift()
     this.snap.segments = this.finals.slice(-40)
     if (this.persist) this.d.db.addSegment(seg)
-    this.handle(this.coord.onUtterance({ source: seg.source, text: seg.text, startMs: seg.startMs, endMs: seg.endMs }, this.reading(), this.joins()), 'auto')
+    const epoch = this.topicEpoch
+    const submit = (match: boolean) => {
+      if (!this.coord || seg.sessionId !== this.snap.sessionId || !this.snap.listening || epoch !== this.topicEpoch) return
+      this.handle(this.coord.onUtterance({ source: seg.source, text: seg.text, startMs: seg.startMs, endMs: seg.endMs }, this.reading(), this.joins(), match), 'auto')
+    }
+    if (this.topics && (seg.source === 'remote' || this.answerUserSource)) this.topics.check(seg.text, submit)
+    else submit(false)
   }
 
   /** Without auto-answer only the user switches questions; with it, a fresh answer gets time to be read first. */
@@ -446,6 +459,7 @@ export class SessionManager {
     if (!this.coord) return
     this.cancelPress()
     this.cancelAll()
+    this.topicEpoch++
     this.coord.clear()
     this.board.setActive(null)
     this.snap.state = 'listening'
