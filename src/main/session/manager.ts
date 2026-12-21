@@ -1,4 +1,4 @@
-import { Topics } from './topics'
+import { Topics, personalNotes } from './topics'
 import { locale, t, tk, tMsg } from '@shared/i18n'
 import type {
   AnswerEvent,
@@ -660,7 +660,7 @@ export class SessionManager {
     const prompt = buildPrompt({
       question: q.text,
       kind,
-      profile,
+      profile: { ...profile, notes: personalNotes(profile.notes) },
       answerLang: s.answerLang,
       transcript: this.finals.filter((f) => f.endMs >= windowStart && f.endMs <= q.endMs + 1000),
       earlierQuestions: (this.coord?.questions ?? [])

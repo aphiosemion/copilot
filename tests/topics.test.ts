@@ -1,5 +1,5 @@
 import { it, expect } from 'vitest'
-import { Topics } from '../src/main/session/topics'
+import { Topics, personalNotes } from '../src/main/session/topics'
 import { QuestionCoordinator, DEFAULT_COORDINATOR } from '../src/main/session/coordinator'
 const list = '@questions\n1. Принцип роботи TCP\n2. Види автентифікації\n3. Основні властивості інформації\n@end'
 const check = (s: string, notes = list) => new Promise<boolean>(resolve => new Topics(notes).check(s, resolve))
@@ -41,4 +41,11 @@ it('uses optional local vectors, preserves order and falls back on failure', asy
     expect(await new Promise<boolean>(r => t.check('Види автентифікації', r))).toBe(true)
     t.stop()
   } finally { globalThis.fetch = original }
+})
+
+it('keeps the list out of personal facts and distinguishes protocol names', async () => {
+  expect(personalNotes('Before\n' + list + '\nAfter')).toBe('Before\nAfter')
+  expect(personalNotes('Plain notes')).toBe('Plain notes')
+  expect(await check('Принцип роботи транспортного протоколу UDP',
+    '@questions\nПринцип роботи транспортного протоколу TCP\n@end')).toBe(false)
 })

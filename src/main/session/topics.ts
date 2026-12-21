@@ -1,15 +1,20 @@
-// Opt in per profile. Only the marked lines are indexed.
-const stop = new Set('як що які який яка чому хто чи це і та й у в на з із до про між для мені мене нас тепер далі наступне питання тема будь ласка цікавить назвіть поясніть розкажіть опишіть основні основних головні полягає таке ви'.split(' '))
-function tokens(s: string) {
-  const words = s.toLowerCase().replace(/[’ʼ']/g, '').match(/[\p{L}\d]+/gu) ?? []
-  return new Set(words.filter(w => !stop.has(w)).map(w => {
-    if (/^(працю|функціону|робот)/u.test(w)) return 'робота'
-    if (/^(різниц|відмінн|порівня)/u.test(w)) return 'відмінність'
-    if (/^(типи|вид[иі]|різновид)/u.test(w)) return 'види'
-    if (/^(інформаційн|інформаці[їяю])/u.test(w)) return 'інформація'
-    return w.length >= 6 ? w.replace(/(ами|ями|ів|ові|ої|их|ого|ою|ом|а|у|і|и|я|ю|е)$/u, '') : w
-  }))
+import { topicTokens as tokens } from './detector'
+function bounds(notes: string) {
+  const lines = notes.split(/\r?\n/).map(s => s.trim())
+  const start = lines.findIndex(s => /^@questions( semantic)?$/.test(s))
+  const end = lines.indexOf('@end', start+1)
+  return {lines,start,end}
 }
+
+// Profile notes are also sent to the answer provider as confirmed personal facts.
+export function personalNotes(notes: string) {
+  const {start,end} = bounds(notes)
+  if (start < 0) return notes
+  const raw = notes.split(/\r?\n/)
+  return raw.slice(0,start).concat(end < 0 ? [] : raw.slice(end+1)).join('\n')
+}
+
+// Opt in per profile. Only the marked lines are indexed.
 function score(a: Set<string>, b: Set<string>) {
   const n = [...a].filter(w => b.has(w)).length
   return n < 2 ? 0 : 2 * n / (a.size + b.size)
@@ -39,9 +44,7 @@ export class Topics {
   private queue: Promise<void> = Promise.resolve()
   private pending = 0
   constructor(notes: string, private warn: () => void = () => {}) {
-    const lines = notes.split(/\r?\n/).map(s => s.trim())
-    const start = lines.findIndex(s => /^@questions( semantic)?$/.test(s))
-    const end = lines.indexOf('@end', start+1)
+    const {lines,start,end} = bounds(notes)
     const list = start < 0 || end < 0 ? [] : lines.slice(start+1,end)
       .map(s => s.replace(/^(?:[-•*]|\d+[.)])\s*/, '').slice(0,240)).filter(Boolean).slice(0,200)
     this.rows = list.map(tokens)
@@ -59,7 +62,10 @@ export class Topics {
     const words = tokens(text)
     const eligible = words.size >= 2 && words.size <= 22 &&
       !/(?:^|\s)(?:вже|вчора|потім|згодом|пропустимо|обговорили|розглянули|розповім|дякую|зрозуміло|не треба|не будемо)(?:$|[^\p{L}])/iu.test(text)
-    const direct = eligible && this.rows.some(row => score(words,row) >= 0.8)
+    // Prevent a long shared prefix from masking a different protocol or version.
+    const ids = (set: Set<string>) => [...set].filter(w => /^[a-z0-9]+$/.test(w)).sort().join(' ')
+    const spokenIds = ids(words)
+    const direct = eligible && this.rows.some(row => score(words,row) >= 0.8 && ids(row) === spokenIds)
     const vectors = this.vectors
     const askModel = eligible && !direct && vectors && this.pending < 3
     if (!this.pending && !askModel) return done(direct)
@@ -72,7 +78,7 @@ export class Topics {
         try {
           const signal = AbortSignal.any([this.controller.signal, AbortSignal.timeout(left)])
           const [query] = await embed([text.slice(0,500)],signal)
-          hit = vectors.some(row => cosine(row,query) >= 0.82)
+          hit = vectors.some((row,i) => cosine(row,query) >= 0.82 && (!spokenIds || !ids(this.rows[i]) || ids(this.rows[i]) === spokenIds))
         } catch { if (!this.controller.signal.aborted) this.warn() }
       }
       this.pending--

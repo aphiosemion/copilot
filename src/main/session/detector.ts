@@ -260,3 +260,16 @@ function trigrams(s: string): Map<string, number> {
   }
   return m
 }
+
+// Ukrainian normalization for optional profile topics.
+const stop = new Set('як що які який яка чому хто чи це і та й у в на з із до про між для мені мене нас тепер далі наступне питання тема будь ласка цікавить назвіть поясніть розкажіть опишіть основні основних головні полягає таке ви'.split(' '))
+export function topicTokens(s: string) {
+  const words = s.toLowerCase().replace(/[’ʼ']/g, '').match(/[\p{L}\d]+/gu) ?? []
+  return new Set(words.filter(w => !stop.has(w)).map(w => {
+    if (/^(працю|функціону|робот)/u.test(w)) return 'робота'
+    if (/^(різниц|відмінн|порівня)/u.test(w)) return 'відмінність'
+    if (/^(типи|вид[иі]|різновид)/u.test(w)) return 'види'
+    if (/^(інформаційн|інформаці[їяю])/u.test(w)) return 'інформація'
+    return w.length >= 6 ? w.replace(/(ами|ями|ів|ові|ої|их|ого|ою|ом|а|у|і|и|я|ю|е)$/u, '') : w
+  }))
+}
